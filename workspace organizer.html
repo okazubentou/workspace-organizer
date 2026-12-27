@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Workspace Organizer - 仕事・私生活 階層型整理</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen">
+  <div id="app" class="max-w-7xl mx-auto p-4 md:p-6 space-y-5">
+    <!-- ヘッダー -->
+    <header class="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-2xl px-5 py-4 shadow-sm">
+      <div>
+        <h1 class="text-xl font-bold tracking-tight text-slate-900">Workspace Organizer</h1>
+        <p class="text-xs text-slate-500">最上位カテゴリ → 案件／テーマ → ステータス・マイルストーン・残件・関係者（Googleカレンダー連携対応）</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="copyMdBtn" class="px-3 py-1.5 text-sm font-medium bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition">
+          案件をMDコピー
+        </button>
+        <button id="exportJsonBtn" class="px-3 py-1.5 text-sm font-medium bg-white border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 transition">
+          JSON保存
+        </button>
+        <label class="px-3 py-1.5 text-sm font-medium bg-white border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 transition cursor-pointer">
+          JSON読込
+          <input id="importJsonInput" type="file" accept=".json" class="hidden" />
+        </label>
+        <button id="resetBtn" class="px-3 py-1.5 text-sm font-medium text-rose-600 hover:bg-rose-50 rounded-lg transition">
+          初期化
+        </button>
+      </div>
+    </header>
+
+    <!-- 第1階層：最上位カテゴリタブ -->
+    <section class="flex flex-wrap items-center gap-2" id="categoryTabs"></section>
+
+    <!-- 第2・第3階層：左に案件一覧、右に詳細 -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <!-- 左：案件一覧 -->
+      <aside class="lg:col-span-4 bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3 h-fit">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <h2 id="currentCategoryTitle" class="font-semibold text-slate-900"></h2>
+            <button id="renameCategoryBtn" class="text-xs text-slate-500 hover:text-slate-800 underline">名前変更</button>
+          </div>
+          <button id="addProjectBtn" class="px-2.5 py-1 text-xs font-medium bg-indigo-600 text-white rounded-lg hover:bg-indigo-500">
+            + 追加
+          </button>
+        </div>
+        <div id="projectList" class="space-y-2"></div>
+      </aside>
+
+      <!-- 右：案件詳細 -->
+      <main id="projectDetail" class="lg:col-span-8 space-y-4"></main>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = "workspace_organizer_v1";
+    const STATUSES = ["未着手", "進行中", "レビュー待ち", "保留", "完了"];
+
+    const DEFAULT_DATA = {
+      activeCategoryId: "work",
+      categories: [
+        {
+          id: "work",
+          name: "仕事",
+          activeProjectId: "proj-a",
+          projects: [
+            {
+              id: "proj-a",
+              name: "案件A",
+              status: "進行中",
+              startDate: "2026-12-26",
+              endDate: "2027-01-31",
+              summary: "要件定義の最終確認と関係者への共有を進めつつ、年明けのリリース準備を行う。",
+              notes: "・定例は毎週水曜\n・差し戻しが出やすい箇所は事前共有",
+              stakeholders: [
+                { id: "s1", name: "佐藤", role: "PM / 窓口" },
+                { id: "s2", name: "鈴木", role: "開発リード" }
+              ],
+              milestones: [
+                { id: "m1", title: "仕様確定", dueDate: "2027-01-10", done: true },
+                { id: "m2", title: "テスト完了", dueDate: "2027-01-22", done: false },
+                { id: "m3", title: "本番リリース", dueDate: "2027-01-31", done: false }
+              ],
+              tasks: [
+                { id: "t1", title: "例外処理の仕様追記", priority: "高", done: false, note: "APIタイムアウト時" },
+                { id: "t2", title: "議事録の共有", priority: "中", done: true, note: "" }
+              ]
+            },
+            {
+              id: "proj-b",
+              name: "案件B",
+              status: "レビュー待ち",
+              startDate: "2026-12-20",
+              endDate: "2027-01-15",
+              summary: "帳票レイアウト修正の最終確認待ち。",
+              notes: "",
+              stakeholders: [{ id: "s3", name: "高橋", role: "承認者" }],
+              milestones: [{ id: "m4", title: "レビュー提出", dueDate: "2027-01-15", done: false }],
+              tasks: [{ id: "t3", title: "PDF出力崩れの確認", priority: "中", done: false, note: "" }]
+            }
+          ]
+        },
+        {
+          id: "life",
+          name: "私生活",
+          activeProjectId: "life-1",
+          projects: [
+            {
+              id: "life-1",
+              name: "手続き・届出",
+              status: "進行中",
+              startDate: "2026-12-25",
+              endDate: "2027-01-20",
+              summary: "書類の控え整理と提出期限の確認。",
+              notes: "",
+              stakeholders: [{ id: "s4", name: "家族", role: "共有" }],
+              milestones: [{ id: "m5", title: "必要書類の最終チェック", dueDate: "2027-01-10", done: false }],
+              tasks: [{ id: "t4", title: "スキャンデータのバックアップ", priority: "低", done: false, note: "" }]
+            }
+          ]
+        }
+      ]
+    };
+
+    let state = loadState();
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return structuredClone(DEFAULT_DATA);
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed.categories) || parsed.categories.length === 0) {
+          return structuredClone(DEFAULT_DATA);
+        }
+        return parsed;
+      } catch {
+        return structuredClone(DEFAULT_DATA);
+      }
+    }
+
+    function saveState() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    }
+
+    function getActiveCategory() {
+      return state.categories.find((c) => c.id === state.activeCategoryId) || state.categories[0];
+    }
+
+    function getActiveProject(cat) {
+      return cat.projects.find((p) => p.id === cat.activeProjectId) || cat.projects[0] || null;
+    }
+
+    function formatGCalDate(dateStr, addDays = 0) {
+      if (!dateStr) return "";
+      const [y, m, d] = dateStr.split("-").map(Number);
+      const dt = new Date(Date.UTC(y, m - 1, d + addDays));
+      const pad = (n) => String(n).padStart(2, "0");
+      return `${dt.getUTCFullYear()}${pad(dt.getUTCMonth() + 1)}${pad(dt.getUTCDate())}`;
+    }
+
+    function buildDetailsText(project, extraLine = "") {
+      const lines = [];
+      if (extraLine) lines.push(extraLine, "");
+      lines.push(`ステータス: ${project.status}`);
+      if (project.startDate || project.endDate) {
+        lines.push(`期間: ${project.startDate || "?"} 〜 ${project.endDate || "?"}`);
+      }
+      if (project.summary) lines.push("", "【概要】", project.summary);
+      if (project.stakeholders.length) {
+        lines.push("", "【関係者】", ...project.stakeholders.map((s) => `- ${s.name}（${s.role || "担当"}）`));
+      }
+      const openTasks = project.tasks.filter((t) => !t.done);
+      if (openTasks.length) {
+        lines.push("", "【残件】", ...openTasks.map((t) => `- [${t.priority}] ${t.title}${t.note ? ` (${t.note})` : ""}`));
+      }
+      if (project.notes) lines.push("", "【メモ】", project.notes);
+      return lines.join("\n");
+    }
+
+    function openGoogleCalendar({ title, startDate, endDate, details }) {
+      const params = new URLSearchParams({
+        action: "TEMPLATE",
+        text: title,
+        details
+      });
+      if (startDate) {
+        const start = formatGCalDate(startDate, 0);
+        const end = formatGCalDate(endDate || startDate, 1);
+        params.set("dates", `${start}/${end}`);
+      }
+      window.open(`https://calendar.google.com/calendar/render?${params.toString()}`, "_blank", "noopener,noreferrer");
+    }
+
+    function escapeHtml(str = "") {
+      return String(str)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;");
+    }
+
+    function render() {
+      saveState();
+      const cat = getActiveCategory();
+      const project = getActiveProject(cat);
+
+      // カテゴリタブ
+      const tabsEl = document.getElementById("categoryTabs");
+      tabsEl.innerHTML = "";
+      state.categories.forEach((c) => {
+        const active = c.id === cat.id;
+        const btn = document.createElement("button");
+        btn.className = `px-4 py-2 rounded-xl text-sm font-semibold border transition ${
+          active
+            ? "bg-slate-900 text-white border-slate-900 shadow-sm"
+            : "bg-white text-slate-700 border-slate-200 hover:bg-slate-100"
+        }`;
+        btn.textContent = c.name;
+        btn.onclick = () => {
+          state.activeCategoryId = c.id;
+          render();
+        };
+        tabsEl.appendChild(btn);
+      });
+
+      const addCatBtn = document.createElement("button");
+      addCatBtn.className = "px-3 py-2 rounded-xl text-sm font-medium border border-dashed border-slate-300 text-slate-600 hover:bg-white";
+      addCatBtn.textContent = "+ カテゴリ追加";
+      addCatBtn.onclick = () => {
+        const name = prompt("新しいカテゴリ名を入力してください（例：副業、学習）");
+        if (!name || !name.trim()) return;
+        const id = "cat-" + Date.now();
+        state.categories.push({ id, name: name.trim(), activeProjectId: null, projects: [] });
+        state.activeCategoryId = id;
+        render();
+      };
+      tabsEl.appendChild(addCatBtn);
+
+      if (state.categories.length > 1) {
+        const delCatBtn = document.createElement("button");
+        delCatBtn.className = "px-2.5 py-2 rounded-xl text-xs text-rose-600 hover:bg-rose-50";
+        delCatBtn.textContent = "現在のカテゴリを削除";
+        delCatBtn.onclick = () => {
+          if (!confirm(`「${cat.name}」を削除しますか？`)) return;
+          state.categories = state.categories.filter((c) => c.id !== cat.id);
+          state.activeCategoryId = state.categories[0].id;
+          render();
+        };
+        tabsEl.appendChild(delCatBtn);
+      }
+
+      // 左：案件一覧
+      document.getElementById("currentCategoryTitle").textContent = cat.name;
+      const listEl = document.getElementById("projectList");
+      listEl.innerHTML = "";
+
+      if (cat.projects.length === 0) {
+        listEl.innerHTML = `<p class="text-sm text-slate-400 py-6 text-center">案件がありません。「+ 追加」から作成してください。</p>`;
+      } else {
+        cat.projects.forEach((p) => {
+          const isSelected = project && p.id === project.id;
+          const openCount = p.tasks.filter((t) => !t.done).length;
+          const item = document.createElement("button");
+          item.className = `w-full text-left p-3 rounded-xl border transition ${
+            isSelected
+              ? "bg-indigo-50 border-indigo-300"
+              : "bg-slate-50/60 border-slate-200 hover:bg-slate-100"
+          }`;
+          item.innerHTML = `
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-semibold text-sm text-slate-900 truncate">${escapeHtml(p.name)}</span>
+              <span class="text-[11px] px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700 shrink-0">${escapeHtml(p.status)}</span>
+            </div>
+            <div class="mt-1 text-xs text-slate-500 flex items-center justify-between">
+              <span>${escapeHtml(p.endDate || "期限未設定")}</span>
+              <span>残件 ${openCount}件</span>
+            </div>
+          `;
+          item.onclick = () => {
+            cat.activeProjectId = p.id;
+            render();
+          };
+          listEl.appendChild(item);
+        });
+      }
+
+      // 右：案件詳細
+      const detailEl = document.getElementById("projectDetail");
+      if (!project) {
+        detailEl.innerHTML = `<div class="bg-white border border-slate-200 rounded-2xl p-8 text-center text-slate-500">案件を選択するか、新しく追加してください。</div>`;
+        return;
+      }
+
+      const doneMilestones = project.milestones.filter((m) => m.done).length;
+      const msRate = project.milestones.length ? Math.round((doneMilestones / project.milestones.length) * 100) : 0;
+
+      detailEl.innerHTML = `
+        <div class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <input id="projNameInput" class="text-xl font-bold text-slate-900 bg-transparent border-b border-transparent focus:border-indigo-400 focus:outline-none px-1 py-0.5" value="${escapeHtml(project.name)}" />
+            <div class="flex items-center gap-2">
+              <select id="projStatusSelect" class="text-sm border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white">
+                ${STATUSES.map((s) => `<option value="${s}" ${project.status === s ? "selected" : ""}>${s}</option>`).join("")}
+              </select>
+              <button id="gcalProjectBtn" class="px-3 py-1.5 text-sm font-medium bg-emerald-600 text-white rounded-lg hover:bg-emerald-500">
+                Googleカレンダーに登録
+              </button>
+              <button id="deleteProjectBtn" class="px-2.5 py-1.5 text-xs text-rose-600 hover:bg-rose-50 rounded-lg">
+                削除
+              </button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label class="text-xs text-slate-500 space-y-1">
+              <span>開始日</span>
+              <input id="projStartInput" type="date" value="${escapeHtml(project.startDate || "")}" class="w-full text-sm text-slate-800 border border-slate-300 rounded-lg px-3 py-1.5" />
+            </label>
+            <label class="text-xs text-slate-500 space-y-1">
+              <span>目標日</span>
+              <input id="projEndInput" type="date" value="${escapeHtml(project.endDate || "")}" class="w-full text-sm text-slate-800 border border-slate-300 rounded-lg px-3 py-1.5" />
+            </label>
+          </div>
+
+          <label class="block text-xs text-slate-500 space-y-1">
+            <span>状況サマリー</span>
+            <textarea id="projSummaryInput" rows="2" class="w-full text-sm text-slate-800 border border-slate-300 rounded-lg p-2.5">${escapeHtml(project.summary || "")}</textarea>
+          </label>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <!-- マイルストーン -->
+          <section class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="font-semibold text-slate-900">マイルストーン (${doneMilestones}/${project.milestones.length})</h3>
+              <span class="text-xs font-medium text-indigo-600">${msRate}%</span>
+            </div>
+            <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+              <div class="h-full bg-indigo-600 transition-all" style="width:${msRate}%"></div>
+            </div>
+            <div id="milestoneList" class="space-y-2">
+              ${project.milestones.map((m) => `
+                <div class="flex items-center justify-between gap-2 p-2 rounded-lg bg-slate-50 border border-slate-200">
+                  <label class="flex items-center gap-2 min-w-0 flex-1 cursor-pointer">
+                    <input type="checkbox" data-ms-toggle="${m.id}" ${m.done ? "checked" : ""} class="rounded" />
+                    <span class="text-sm truncate ${m.done ? "line-through text-slate-400" : "text-slate-800"}">${escapeHtml(m.title)}</span>
+                  </label>
+                  <span class="text-xs text-slate-500 shrink-0">${escapeHtml(m.dueDate || "")}</span>
+                  <button data-ms-gcal="${m.id}" class="text-xs px-2 py-1 rounded bg-white border border-slate-300 hover:bg-emerald-50 text-emerald-700 shrink-0" title="Googleカレンダーに追加">
+                    予定化
+                  </button>
+                  <button data-ms-del="${m.id}" class="text-xs text-slate-400 hover:text-rose-600 px-1">×</button>
+                </div>
+              `).join("")}
+            </div>
+            <form id="addMilestoneForm" class="flex flex-wrap gap-2 pt-1">
+              <input id="msTitleInput" type="text" placeholder="マイルストーン名" required class="flex-1 min-w-[140px] text-sm border border-slate-300 rounded-lg px-2.5 py-1.5" />
+              <input id="msDateInput" type="date" class="text-sm border border-slate-300 rounded-lg px-2 py-1.5" />
+              <button class="px-3 py-1.5 text-sm bg-slate-900 text-white rounded-lg hover:bg-slate-800">追加</button>
+            </form>
+          </section>
+
+          <!-- 関係者 -->
+          <section class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-3">
+            <h3 class="font-semibold text-slate-900">関係者</h3>
+            <div class="space-y-2">
+              ${project.stakeholders.map((s) => `
+                <div class="flex items-center justify-between p-2 rounded-lg bg-slate-50 border border-slate-200">
+                  <div>
+                    <div class="text-sm font-medium text-slate-900">${escapeHtml(s.name)}</div>
+                    <div class="text-xs text-slate-500">${escapeHtml(s.role || "担当")}</div>
+                  </div>
+                  <button data-sh-del="${s.id}" class="text-xs text-slate-400 hover:text-rose-600 px-1">×</button>
+                </div>
+              `).join("")}
+            </div>
+            <form id="addStakeholderForm" class="flex flex-wrap gap-2 pt-1">
+              <input id="shNameInput" type="text" placeholder="氏名" required class="flex-1 min-w-[110px] text-sm border border-slate-300 rounded-lg px-2.5 py-1.5" />
+              <input id="shRoleInput" type="text" placeholder="役割・窓口" class="flex-1 min-w-[110px] text-sm border border-slate-300 rounded-lg px-2.5 py-1.5" />
+              <button class="px-3 py-1.5 text-sm bg-slate-900 text-white rounded-lg hover:bg-slate-800">追加</button>
+            </form>
+          </section>
+        </div>
+
+        <!-- 残件 -->
+        <section class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-3">
+          <h3 class="font-semibold text-slate-900">残件・タスク</h3>
+          <div class="space-y-2">
+            ${project.tasks.map((t) => `
+              <div class="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+                <label class="flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer">
+                  <input type="checkbox" data-task-toggle="${t.id}" ${t.done ? "checked" : ""} class="rounded" />
+                  <span class="text-xs px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600">${escapeHtml(t.priority)}</span>
+                  <span class="text-sm ${t.done ? "line-through text-slate-400" : "text-slate-800"}">${escapeHtml(t.title)}</span>
+                  ${t.note ? `<span class="text-xs text-slate-400 truncate">- ${escapeHtml(t.note)}</span>` : ""}
+                </label>
+                <button data-task-del="${t.id}" class="text-xs text-slate-400 hover:text-rose-600 px-1">×</button>
+              </div>
+            `).join("")}
+          </div>
+          <form id="addTaskForm" class="flex flex-wrap gap-2 pt-1">
+            <select id="taskPrioritySelect" class="text-sm border border-slate-300 rounded-lg px-2 py-1.5 bg-white">
+              <option value="高">高</option>
+              <option value="中" selected>中</option>
+              <option value="低">低</option>
+            </select>
+            <input id="taskTitleInput" type="text" placeholder="残件内容" required class="flex-1 min-w-[180px] text-sm border border-slate-300 rounded-lg px-2.5 py-1.5" />
+            <input id="taskNoteInput" type="text" placeholder="補足メモ（任意）" class="w-44 text-sm border border-slate-300 rounded-lg px-2.5 py-1.5" />
+            <button class="px-3 py-1.5 text-sm bg-slate-900 text-white rounded-lg hover:bg-slate-800">追加</button>
+          </form>
+        </section>
+
+        <!-- 自由メモ -->
+        <section class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-2">
+          <h3 class="font-semibold text-slate-900">自由メモ</h3>
+          <textarea id="projNotesInput" rows="4" class="w-full text-sm text-slate-800 border border-slate-300 rounded-lg p-2.5">${escapeHtml(project.notes || "")}</textarea>
+        </section>
+      `;
+
+      // イベント紐づけ
+      document.getElementById("projNameInput").onchange = (e) => {
+        project.name = e.target.value.trim() || project.name;
+        render();
+      };
+      document.getElementById("projStatusSelect").onchange = (e) => {
+        project.status = e.target.value;
+        render();
+      };
+      document.getElementById("projStartInput").onchange = (e) => {
+        project.startDate = e.target.value;
+        saveState();
+      };
+      document.getElementById("projEndInput").onchange = (e) => {
+        project.endDate = e.target.value;
+        render();
+      };
+      document.getElementById("projSummaryInput").onchange = (e) => {
+        project.summary = e.target.value;
+        saveState();
+      };
+      document.getElementById("projNotesInput").onchange = (e) => {
+        project.notes = e.target.value;
+        saveState();
+      };
+
+      document.getElementById("gcalProjectBtn").onclick = () => {
+        openGoogleCalendar({
+          title: `【${project.status}】${project.name}`,
+          startDate: project.startDate || project.endDate,
+          endDate: project.endDate || project.startDate,
+          details: buildDetailsText(project)
+        });
+      };
+
+      document.getElementById("deleteProjectBtn").onclick = () => {
+        if (!confirm(`「${project.name}」を削除しますか？`)) return;
+        cat.projects = cat.projects.filter((p) => p.id !== project.id);
+        cat.activeProjectId = cat.projects[0]?.id || null;
+        render();
+      };
+
+      document.getElementById("addMilestoneForm").onsubmit = (e) => {
+        e.preventDefault();
+        const title = document.getElementById("msTitleInput").value.trim();
+        const dueDate = document.getElementById("msDateInput").value;
+        if (!title) return;
+        project.milestones.push({ id: "m-" + Date.now(), title, dueDate, done: false });
+        render();
+      };
+
+      detailEl.querySelectorAll("[data-ms-toggle]").forEach((el) => {
+        el.onchange = () => {
+          const m = project.milestones.find((x) => x.id === el.dataset.msToggle);
+          if (m) m.done = el.checked;
+          render();
+        };
+      });
+
+      detailEl.querySelectorAll("[data-ms-gcal]").forEach((el) => {
+        el.onclick = () => {
+          const m = project.milestones.find((x) => x.id === el.dataset.msGcal);
+          if (!m) return;
+          openGoogleCalendar({
+            title: `【${project.status}】${project.name} - ${m.title}`,
+            startDate: m.dueDate || project.endDate || project.startDate,
+            endDate: m.dueDate || project.endDate || project.startDate,
+            details: buildDetailsText(project, `マイルストーン: ${m.title}（${m.done ? "完了" : "未完了"} / 期日: ${m.dueDate || "未設定"}）`)
+          });
+        };
+      });
+
+      detailEl.querySelectorAll("[data-ms-del]").forEach((el) => {
+        el.onclick = () => {
+          project.milestones = project.milestones.filter((x) => x.id !== el.dataset.msDel);
+          render();
+        };
+      });
+
+      document.getElementById("addStakeholderForm").onsubmit = (e) => {
+        e.preventDefault();
+        const name = document.getElementById("shNameInput").value.trim();
+        const role = document.getElementById("shRoleInput").value.trim();
+        if (!name) return;
+        project.stakeholders.push({ id: "s-" + Date.now(), name, role });
+        render();
+      };
+
+      detailEl.querySelectorAll("[data-sh-del]").forEach((el) => {
+        el.onclick = () => {
+          project.stakeholders = project.stakeholders.filter((x) => x.id !== el.dataset.shDel);
+          render();
+        };
+      });
+
+      document.getElementById("addTaskForm").onsubmit = (e) => {
+        e.preventDefault();
+        const title = document.getElementById("taskTitleInput").value.trim();
+        const priority = document.getElementById("taskPrioritySelect").value;
+        const note = document.getElementById("taskNoteInput").value.trim();
+        if (!title) return;
+        project.tasks.push({ id: "t-" + Date.now(), title, priority, note, done: false });
+        render();
+      };
+
+      detailEl.querySelectorAll("[data-task-toggle]").forEach((el) => {
+        el.onchange = () => {
+          const t = project.tasks.find((x) => x.id === el.dataset.taskToggle);
+          if (t) t.done = el.checked;
+          render();
+        };
+      });
+
+      detailEl.querySelectorAll("[data-task-del]").forEach((el) => {
+        el.onclick = () => {
+          project.tasks = project.tasks.filter((x) => x.id !== el.dataset.taskDel);
+          render();
+        };
+      });
+    }
+
+    // グローバル操作
+    document.getElementById("renameCategoryBtn").onclick = () => {
+      const cat = getActiveCategory();
+      const name = prompt("新しいカテゴリ名を入力してください", cat.name);
+      if (!name || !name.trim()) return;
+      cat.name = name.trim();
+      render();
+    };
+
+    document.getElementById("addProjectBtn").onclick = () => {
+      const cat = getActiveCategory();
+      const name = prompt("新しい案件名を入力してください");
+      if (!name || !name.trim()) return;
+      const newProj = {
+        id: "proj-" + Date.now(),
+        name: name.trim(),
+        status: "未着手",
+        startDate: "",
+        endDate: "",
+        summary: "",
+        notes: "",
+        stakeholders: [],
+        milestones: [],
+        tasks: []
+      };
+      cat.projects.push(newProj);
+      cat.activeProjectId = newProj.id;
+      render();
+    };
+
+    document.getElementById("copyMdBtn").onclick = async () => {
+      const cat = getActiveCategory();
+      const p = getActiveProject(cat);
+      if (!p) return;
+      const md = [
+        `# [${cat.name}] ${p.name}`,
+        `- ステータス: ${p.status}`,
+        `- 期間: ${p.startDate || "?"} 〜 ${p.endDate || "?"}`,
+        p.summary ? `\n## 概要\n${p.summary}` : "",
+        p.stakeholders.length ? `\n## 関係者\n${p.stakeholders.map((s) => `- ${s.name} (${s.role || "担当"})`).join("\n")}` : "",
+        p.milestones.length ? `\n## マイルストーン\n${p.milestones.map((m) => `- [${m.done ? "x" : " "}] ${m.title} (${m.dueDate || "期限未設定"})`).join("\n")}` : "",
+        p.tasks.length ? `\n## 残件\n${p.tasks.map((t) => `- [${t.done ? "x" : " "}] (${t.priority}) ${t.title}${t.note ? ` - ${t.note}` : ""}`).join("\n")}` : "",
+        p.notes ? `\n## メモ\n${p.notes}` : ""
+      ].filter(Boolean).join("\n");
+      await navigator.clipboard.writeText(md);
+      alert("Markdownをクリップボードにコピーしました。");
+    };
+
+    document.getElementById("exportJsonBtn").onclick = () => {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "workspace-organizer-backup.json";
+      a.click();
+      URL.revokeObjectURL(url);
+    };
+
+    document.getElementById("importJsonInput").onchange = (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(String(reader.result));
+          if (!Array.isArray(parsed.categories)) throw new Error("invalid");
+          state = parsed;
+          render();
+          alert("バックアップを読み込みました。");
+        } catch {
+          alert("JSONファイルの形式が正しくありません。");
+        }
+      };
+      reader.readAsText(file);
+    };
+
+    document.getElementById("resetBtn").onclick = () => {
+      if (!confirm("初期サンプルデータに戻しますか？（現在の入力内容は上書きされます）")) return;
+      state = structuredClone(DEFAULT_DATA);
+      render();
+    };
+
+    render();
+  </script>
+</body>
+</html>
